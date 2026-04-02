@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,7 +17,7 @@ func setupTestRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.Default()
 	
-	// Регистрируем все эндпоинты (копируем из main.go)
+	// Регистрируем все эндпоинты (копируем из main.go с валидацией)
 	router.GET("/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"message": "pong",
@@ -47,6 +48,24 @@ func setupTestRouter() *gin.Engine {
 			return
 		}
 		
+		// Валидация: массив не должен содержать больше 100 чисел
+		if len(req.Numbers) > 100 {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "Numbers array cannot contain more than 100 elements",
+			})
+			return
+		}
+		
+		// Валидация: каждое число должно быть в диапазоне от -1000 до 1000
+		for i, num := range req.Numbers {
+			if num < -1000 || num > 1000 {
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": fmt.Sprintf("Number at index %d is out of range. All numbers must be between -1000 and 1000", i),
+				})
+				return
+			}
+		}
+		
 		var sum float64
 		for _, num := range req.Numbers {
 			sum += num
@@ -69,23 +88,16 @@ func setupTestRouter() *gin.Engine {
 
 // Тест 1: GET /ping
 func TestPingEndpoint(t *testing.T) {
-	// Создаем тестовый роутер
 	router := setupTestRouter()
 	
-	// Создаем тестовый HTTP запрос
 	req, err := http.NewRequest(http.MethodGet, "/ping", nil)
 	assert.NoError(t, err)
 	
-	// Создаем recorder для записи ответа
 	w := httptest.NewRecorder()
-	
-	// Выполняем запрос через роутер
 	router.ServeHTTP(w, req)
 	
-	// Проверяем статус код
 	assert.Equal(t, http.StatusOK, w.Code)
 	
-	// Проверяем тело ответа
 	var response map[string]string
 	err = json.Unmarshal(w.Body.Bytes(), &response)
 	assert.NoError(t, err)
@@ -95,7 +107,6 @@ func TestPingEndpoint(t *testing.T) {
 
 // Тест 2: GET /hello/:name
 func TestHelloEndpoint(t *testing.T) {
-	// Создаем тестовый роутер
 	router := setupTestRouter()
 	
 	// Тест с именем Alice
@@ -129,10 +140,8 @@ func TestHelloEndpoint(t *testing.T) {
 
 // Тест 3: POST /calculate с числами [1,2,3]
 func TestCalculateEndpoint(t *testing.T) {
-	// Создаем тестовый роутер
 	router := setupTestRouter()
 	
-	// Подготавливаем тело запроса
 	requestBody := CalculateRequest{
 		Numbers: []float64{1, 2, 3},
 	}
@@ -140,7 +149,6 @@ func TestCalculateEndpoint(t *testing.T) {
 	jsonBody, err := json.Marshal(requestBody)
 	assert.NoError(t, err)
 	
-	// Создаем POST запрос
 	req, err := http.NewRequest(http.MethodPost, "/calculate", bytes.NewBuffer(jsonBody))
 	assert.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
@@ -148,21 +156,149 @@ func TestCalculateEndpoint(t *testing.T) {
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	
-	// Проверяем статус код
 	assert.Equal(t, http.StatusOK, w.Code)
 	
-	// Проверяем тело ответа
 	var response CalculateResponse
 	err = json.Unmarshal(w.Body.Bytes(), &response)
 	assert.NoError(t, err)
 	
-	// Проверяем значения
 	assert.Equal(t, 6.0, response.Sum)
 	assert.Equal(t, 3, response.Count)
 	assert.Equal(t, 2.0, response.Average)
 }
 
-// Дополнительный тест: POST /calculate с другими числами
+// Тест на валидацию (table-driven)
+func TestCalculateEndpointValidation(t *testing.T) {
+	router := setupTestRouter()
+	
+	testCases := []struct {
+		name           string
+		numbers        []float64
+		expectedStatus int
+		expectedError  string
+		checkSuccess   bool
+		expectedSum    float64
+		expectedCount  int
+		expectedAvg    float64
+	}{
+		// Успешные случаи
+		{
+			name:           "Valid numbers within range",
+			numbers:        []float64{10, 20, 30, 40, 50},
+			expectedStatus: http.StatusOK,
+			checkSuccess:   true,
+			expectedSum:    150,
+			expectedCount:  5,
+			expectedAvg:    30,
+		},
+		{
+			name:           "Boundary: number = 1000",
+			numbers:        []float64{1000, 500, 200},
+			expectedStatus: http.StatusOK,
+			checkSuccess:   true,
+			expectedSum:    1700,
+			expectedCount:  3,
+			expectedAvg:    566.6666666666666,
+		},
+		{
+			name:           "Boundary: number = -1000",
+			numbers:        []float64{-1000, 500, 200},
+			expectedStatus: http.StatusOK,
+			checkSuccess:   true,
+			expectedSum:    -300,
+			expectedCount:  3,
+			expectedAvg:    -100,
+		},
+		{
+			name:           "Boundary: exactly 100 numbers",
+			numbers:        make([]float64, 100),
+			expectedStatus: http.StatusOK,
+			checkSuccess:   true,
+			expectedSum:    0,
+			expectedCount:  100,
+			expectedAvg:    0,
+		},
+		
+		// Ошибки валидации
+		{
+			name:           "Number greater than 1000",
+			numbers:        []float64{100, 2000, 300},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "Number at index 1 is out of range",
+			checkSuccess:   false,
+		},
+		{
+			name:           "Number less than -1000",
+			numbers:        []float64{-1001, 500, 600},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "Number at index 0 is out of range",
+			checkSuccess:   false,
+		},
+		{
+			name:           "More than 100 numbers (101 numbers)",
+			numbers:        make([]float64, 101),
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "Numbers array cannot contain more than 100 elements",
+			checkSuccess:   false,
+		},
+		{
+			name:           "Empty array",
+			numbers:        []float64{},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "Numbers array cannot be empty",
+			checkSuccess:   false,
+		},
+		{
+			name:           "Multiple validation errors - first error reported",
+			numbers:        []float64{2000, 2000, 2000}, // все числа >1000
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "Number at index 0 is out of range",
+			checkSuccess:   false,
+		},
+		{
+			name:           "Negative number less than -1000 at different index",
+			numbers:        []float64{500, -1500, 300},
+			expectedStatus: http.StatusBadRequest,
+			expectedError:  "Number at index 1 is out of range",
+			checkSuccess:   false,
+		},
+	}
+	
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			requestBody := CalculateRequest{Numbers: tc.numbers}
+			jsonBody, err := json.Marshal(requestBody)
+			assert.NoError(t, err)
+			
+			req, err := http.NewRequest(http.MethodPost, "/calculate", bytes.NewBuffer(jsonBody))
+			assert.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			
+			assert.Equal(t, tc.expectedStatus, w.Code)
+			
+			if tc.checkSuccess {
+				// Для успешных случаев проверяем вычисления
+				var response CalculateResponse
+				err = json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, tc.expectedSum, response.Sum)
+				assert.Equal(t, tc.expectedCount, response.Count)
+				assert.Equal(t, tc.expectedAvg, response.Average)
+			} else {
+				// Для ошибок проверяем сообщение
+				var response map[string]string
+				err = json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Contains(t, response["error"], tc.expectedError)
+			}
+		})
+	}
+}
+
+// Дополнительный тест: POST /calculate с другими числами (успешные случаи)
 func TestCalculateEndpointWithDifferentNumbers(t *testing.T) {
 	router := setupTestRouter()
 	
@@ -257,7 +393,7 @@ func TestCalculateEndpointWithInvalidJSON(t *testing.T) {
 	router := setupTestRouter()
 	
 	// Отправляем неверный JSON
-	invalidJSON := `{"numbers": [1,2,3` // отсутствует закрывающая скобка
+	invalidJSON := `{"numbers": [1,2,3`
 	
 	req, err := http.NewRequest(http.MethodPost, "/calculate", bytes.NewBufferString(invalidJSON))
 	assert.NoError(t, err)
@@ -278,21 +414,17 @@ func TestCalculateEndpointWithInvalidJSON(t *testing.T) {
 func TestHelloEndpointWithGinContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	
-	// Создаем тестовый контекст
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	
-	// Создаем запрос
 	req, err := http.NewRequest(http.MethodGet, "/hello/Alice", nil)
 	assert.NoError(t, err)
 	c.Request = req
 	
-	// Добавляем параметр в контекст
 	c.Params = gin.Params{
 		{Key: "name", Value: "Alice"},
 	}
 	
-	// Вызываем handler напрямую
 	handler := func(c *gin.Context) {
 		name := c.Param("name")
 		c.JSON(http.StatusOK, gin.H{
@@ -301,11 +433,67 @@ func TestHelloEndpointWithGinContext(t *testing.T) {
 	}
 	handler(c)
 	
-	// Проверяем результат
 	assert.Equal(t, http.StatusOK, w.Code)
 	
 	var response map[string]string
 	err = json.Unmarshal(w.Body.Bytes(), &response)
 	assert.NoError(t, err)
 	assert.Equal(t, "Hello, Alice!", response["message"])
+}
+
+// Специальный тест для граничных значений с большими массивами
+func TestBoundaryValues(t *testing.T) {
+	router := setupTestRouter()
+	
+	// Тест: ровно 100 чисел со значением 1000 (максимальное значение)
+	numbers100 := make([]float64, 100)
+	for i := range numbers100 {
+		numbers100[i] = 1000
+	}
+	
+	requestBody := CalculateRequest{Numbers: numbers100}
+	jsonBody, err := json.Marshal(requestBody)
+	assert.NoError(t, err)
+	
+	req, err := http.NewRequest(http.MethodPost, "/calculate", bytes.NewBuffer(jsonBody))
+	assert.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	
+	assert.Equal(t, http.StatusOK, w.Code)
+	
+	var response CalculateResponse
+	err = json.Unmarshal(w.Body.Bytes(), &response)
+	assert.NoError(t, err)
+	assert.Equal(t, 100000.0, response.Sum)   // 100 * 1000
+	assert.Equal(t, 100, response.Count)
+	assert.Equal(t, 1000.0, response.Average)
+	
+	// Тест: 100 чисел со значением -1000 (минимальное значение)
+	numbersNegative := make([]float64, 100)
+	for i := range numbersNegative {
+		numbersNegative[i] = -1000
+	}
+	
+	requestBody2 := CalculateRequest{Numbers: numbersNegative}
+	jsonBody2, err := json.Marshal(requestBody2)
+	assert.NoError(t, err)
+	
+	req2, err := http.NewRequest(http.MethodPost, "/calculate", bytes.NewBuffer(jsonBody2))
+	assert.NoError(t, err)
+	req2.Header.Set("Content-Type", "application/json")
+	
+	w2 := httptest.NewRecorder()
+	router.ServeHTTP(w2, req2)
+	
+	assert.Equal(t, http.StatusOK, w2.Code)
+	
+	var response2 CalculateResponse
+	err = json.Unmarshal(w2.Body.Bytes(), &response2)
+	assert.NoError(t, err)
+	assert.Equal(t, -100000.0, response2.Sum)  // 100 * -1000
+	assert.Equal(t, 100, response2.Count)
+	assert.Equal(t, -1000.0, response2.Average)
 }
