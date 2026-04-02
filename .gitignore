@@ -5,6 +5,10 @@
 *.pyd
 *.rlib
 
+# Go binaries
+main
+main.exe
+
 # Python
 __pycache__/
 .venv/
