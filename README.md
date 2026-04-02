@@ -104,3 +104,16 @@ go run main.go
 ```bash
 go test -v -run TestGracefulShutdown
 ```
+### Описание для FastAPI(Python)
+
+### Проверка тесты
+```bash
+# 1.Установка зависимостей
+pip install fastapi uvicorn 
+pip install pytest requests
+# 2.Запуск сервера
+python main.py
+# 3.Запуск тестов
+python main.py
+pytest test_api.py -v
+```
