@@ -1,8 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -93,6 +99,37 @@ func main() {
 		c.JSON(http.StatusOK, resp)
 	})
 
-	// Запускаем сервер на порту 8080
-	r.Run(":8080")
+	// Настройка HTTP сервера
+	srv := &http.Server{
+		Addr:    ":8080",
+		Handler: r,
+	}
+
+	// Запускаем сервер в отдельной горутине
+	go func() {
+		log.Println("Starting server on :8080")
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server error: %v", err)
+		}
+	}()
+
+	// Настройка graceful shutdown
+	quit := make(chan os.Signal, 1)
+	// Отслеживаем сигналы SIGINT (Ctrl+C) и SIGTERM (завершение процесса)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	
+	// Ожидаем сигнал
+	<-quit
+	log.Println("Shutting down gracefully...")
+
+	// Создаем контекст с таймаутом в 5 секунд для завершения текущих запросов
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Пытаемся gracefully завершить сервер
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Fatalf("Server forced to shutdown: %v", err)
+	}
+
+	log.Println("Server exited")
 }
