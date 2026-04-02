@@ -35,6 +35,8 @@ go get github.com/stretchr/testify
 
 # 3. Запускаем сервер
 go run main.go
+# 4. Запускаем тесты
+go test -v
 ```
 ## Задание 2, средняя сложность. Реализовать валидацию входных данных в Go
 
@@ -64,4 +66,6 @@ go get github.com/stretchr/testify
 
 # 3. Запускаем сервер
 go run main.go
+# 4. Запускаем тесты
+go test -v
 ```
