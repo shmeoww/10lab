@@ -1,8 +1,25 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from typing import List
+from contextlib import asynccontextmanager
+import asyncio
+import uvicorn
 
-app = FastAPI()
+# Lifespan контекстный менеджер для graceful shutdown
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Этот код выполняется при запуске сервера
+    print("Starting FastAPI server...")
+    print("Server is ready to accept connections")
+    yield
+    # Этот код выполняется при завершении сервера
+    print("Shutting down gracefully...")
+    print("Waiting for ongoing requests to complete...")
+    await asyncio.sleep(5)  # Задержка 5 секунд для завершения текущих запросов
+    print("All connections closed. Server exited.")
+
+# Создаем приложение с lifespan
+app = FastAPI(lifespan=lifespan, title="FastAPI Server", description="Server with graceful shutdown")
 
 # Модель для входящего запроса
 class CalculateRequest(BaseModel):
@@ -65,5 +82,16 @@ async def validation_exception_handler(request, exc):
     return {"error": exc.detail}
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    print("=" * 50)
+    print("Starting FastAPI server with graceful shutdown")
+    print("Server will listen on: http://0.0.0.0:8000")
+    print("Documentation: http://localhost:8000/docs")
+    print("Press Ctrl+C to stop the server")
+    print("=" * 50)
+    
+    uvicorn.run(
+        app, 
+        host="0.0.0.0", 
+        port=8000, 
+        log_level="info"
+    )
