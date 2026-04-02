@@ -8,6 +8,7 @@
 # Go binaries
 main
 main.exe
+*.test
 
 # Python
 __pycache__/
